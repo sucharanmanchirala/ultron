@@ -96,6 +96,15 @@ def save_settings(s: dict) -> None:
     SETTINGS.write_text(json.dumps(s, indent=1), encoding="utf-8")
 
 
+# Folders this PC keeps its tools in that Windows' own PATH does not list. "Start with
+# Windows" launches pythonw with that PATH only, so the tray app must add them itself.
+_EXTRA_PATH = (
+    *sorted((Path.home() / "AppData" / "Local" / "nodejs").glob("node-v*")),  # node + npm (HUD)
+    Path.home() / "AppData" / "Roaming" / "Python" / "Python311" / "Scripts",  # uv (API)
+    Path(r"C:\Program Files\eSpeak NG"),
+)
+
+
 def load_env() -> None:
     """Same environment as 'Start Ultron.cmd' (keys stay in memory, never logged)."""
     for k, v in {
@@ -103,9 +112,17 @@ def load_env() -> None:
         "ULTRON_NUM_CTX": "8192",
         "ULTRON_NUM_GPU": "999",
         "UV_NO_SYNC": "1",
+        # Whisper models (350 MB) live on D:, because drive C: is nearly full.
+        "HF_HOME": "D:\\hf-cache",
     }.items():
         os.environ.setdefault(k, v)
-    os.environ["PATH"] += os.pathsep + r"C:\Program Files\eSpeak NG"
+    if Path("D:/tmp").is_dir():  # drive C: is nearly full; keep build temp files on D:
+        os.environ["UV_CACHE_DIR"] = "D:\\uv-cache"
+        for k in ("TMP", "TEMP", "TMPDIR"):
+            os.environ[k] = "D:\\tmp"
+    for d in _EXTRA_PATH:
+        if d.is_dir() and str(d) not in os.environ["PATH"].split(os.pathsep):
+            os.environ["PATH"] += os.pathsep + str(d)
     try:
         for line in KEYS.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
@@ -166,16 +183,21 @@ def _api_port() -> int:
 
 
 def ensure_services() -> None:
-    """Start OmniRoute and the Ultron server (hidden) unless already running."""
+    """Start the model gateway and the Ultron server (hidden) unless already running."""
     global API, HUD, HUD_PORT
     out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
     if not _port_open(20128):
-        omni = Path(os.environ.get("APPDATA", "")) / "npm" / "omniroute.cmd"
-        log.info("Starting OmniRoute")
+        # The cloud brain calls 127.0.0.1:20128 with model "ultron-free".
+        # scripts/ultron_gateway.py answers that call (OpenRouter free models,
+        # then local Ollama), so OmniRoute is no longer needed on this PC.
+        log.info("Starting the model gateway")
         _CHILDREN.append(
             subprocess.Popen(
-                [str(omni), "--no-open"],  # nosemgrep
-                cwd=Path.home(),
+                [
+                    str(ROOT / ".venv" / "Scripts" / "python.exe"),
+                    str(ROOT / "scripts" / "ultron_gateway.py"),
+                ],
+                cwd=ROOT,
                 stdout=out,
                 stderr=out,
                 creationflags=NOWIN,
@@ -379,6 +401,20 @@ class Brain:
         self.history: list[dict] = []
 
     def ask(self, text: str, on_text=None) -> str:
+        # PC commands (open or close apps, type text, copy/paste, delete, Wi-Fi,
+        # Bluetooth) run here, at once and offline; only normal talk goes to the cloud.
+        try:
+            from ultron import ultron_pc
+
+            done = ultron_pc.try_action(text)
+        except Exception:
+            log.exception("PC action failed")
+            done = None
+        if done:
+            self.history.append({"role": "user", "content": text})
+            self.history.append({"role": "assistant", "content": done})
+            self.mouth.say(_persona(done))
+            return done
         self.history.append({"role": "user", "content": text})
         messages = [
             {"role": "system", "content": self.SYSTEM},
