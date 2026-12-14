@@ -25,6 +25,20 @@ Free cloud models when they're faster, a local model when you're offline, and yo
 
 ---
 
+## Get it in 3 steps
+
+No git, no terminal, no admin rights. Windows 10/11.
+
+1. **Download.** Click **Code ▸ Download ZIP** at the top of this page, or take the newest ZIP from [Releases](../../releases). Unzip it anywhere except a folder that needs admin rights.
+2. **Double-click `Install Ultron.cmd`.** It finds Python 3.11–3.13, makes a private `.venv`, and installs Ultron and its voice parts. First run takes 5–15 minutes.
+3. **Say "Ultron".** A red orb and a tray icon appear. Then try "open notepad and write hello" or "is the wifi on".
+
+Add a free cloud key in `%USERPROFILE%\.openjarvis\cloud-keys.env` to get fast answers (step 5), or let Ultron use Ollama when you are offline.
+
+> Missing Python? Install it from [python.org](https://www.python.org/downloads/windows/) and tick **Add python.exe to PATH**. Run `Install Ultron.cmd` again.
+
+---
+
 ## Why Ultron?
 
 Most "personal" assistants send every word you say to someone else's server and charge you monthly for it. Ultron flips that:
